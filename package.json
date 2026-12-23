@@ -9,7 +9,10 @@
   "exports": { ".": "./index.ts" },
   "files": ["index.ts", "tokens.js", "README.md"],
   "scripts": {
-    "check": "node test/check.mjs"
+    "check": "node test/check.mjs && tsc --noEmit"
   },
-  "devDependencies": { "@opencode/plugin": "2.0.24" }
+  "devDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "typescript": "6.0.3"
+  }
 }

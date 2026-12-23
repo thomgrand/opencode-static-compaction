@@ -2,7 +2,7 @@
 
 A small [OpenCode](https://opencode.ai) plugin that compacts sessions at a **static token threshold** — the same trigger point for every model, zero agent involvement.
 
-OpenCode's auto-compaction triggers at `model limit − compaction.buffer`, so the trigger point drifts per model, and there is no way to say "compact at N tokens" natively. This plugin measures the session's provider-reported token usage before every model dispatch and requests OpenCode's **native** compaction once usage reaches the configured `soft` threshold (default 128000). It never summarizes, prunes, or rewrites anything itself — compaction is OpenCode's own, so the transcript gains a normal `compaction` message and the conversation continues from `[summary + recent tail]` exactly as with manual compaction.
+OpenCode's automatic compaction threshold varies with each model's effective context window and `compaction.buffer`, rather than providing a fixed cross-model token threshold. This plugin reads the session transcript before agent-loop model dispatches, sums OpenCode context-sized usage from the latest qualifying assistant record, and requests OpenCode compaction when that value reaches `soft` (default `128000`). It does not summarize, prune, or rewrite the transcript itself; OpenCode applies its configured summary or provider-native compaction behavior.
 
 ## Install
 
@@ -28,12 +28,14 @@ Then point a `plugins` entry at the clone — global in `~/.config/opencode/open
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    { "package": "~/tools/opencode-static-compaction", "options": { "soft": 128000 } }
+    { "package": "/absolute/path/to/opencode-static-compaction", "options": { "soft": 128000 } }
   ]
 }
 ```
 
-`plugins` entries accept git specs (`github:...`, `git+ssh://...`), absolute paths, relative paths (resolved from the config file), and `file:` URLs. The object form is only needed to set `soft` — a plain string entry runs with the default threshold.
+Substitute the clone's actual absolute path for `/absolute/path/to/opencode-static-compaction`.
+
+`plugins` entries accept npm package specs, npm-compatible Git specs (`github:...`, `git+ssh://...`), absolute paths, relative paths resolved from the config file containing the entry, and `file:` URLs. Configured local paths must be directories, and bare `~/` is not expanded in this config. The object form is only needed to set `soft`; a plain string entry uses the default threshold.
 
 Alternatively, drop a copy of the repo into a plugins auto-discovery directory:
 
@@ -42,7 +44,7 @@ Alternatively, drop a copy of the repo into a plugins auto-discovery directory:
 .opencode/plugins/static-compaction/            # per-project
 ```
 
-Updates: `git pull` in the clone (path entries load straight from disk), or `opencode plugin update` for Option A installs.
+Updates: run `git pull` in a local clone, or run `opencode plugin update` for Option A. Changes under watched config directories reload automatically; unwatched local dependencies may require `opencode service restart`. A bare `github:...` install stays on its installed revision until explicitly updated; branch and `semver:` ranges can follow updates automatically. If restrictive `plugin.use` policy is enabled, allow the exact Git/URL source; wildcards other than bare `*` do not allow Git/URL plugins.
 
 ## Configure the threshold
 
@@ -61,13 +63,13 @@ The threshold is a plugin option in `opencode.jsonc` (the object form of a `plug
 | --- | --- | --- | --- |
 | `soft` | number (tokens) | `128000` | Ask OpenCode to compact when the session reaches this many tokens. Same value applies to every model. |
 
-How much of the conversation is kept after each compaction is OpenCode's own `compaction.keep.tokens` (default `15000`), configured next to the plugin:
+OpenCode keeps a recent tail beside the summary, budgeted by `compaction.keep.tokens` (default `15000`, a non-negative integer). The budget covers the newest estimated rendered messages up to the configured limit; it is not an exact verbatim/token-preservation guarantee. Long tool output can be shortened and attachment data replaced by a description. Set `keep.tokens` to `0` for no tail; if the newest message alone exceeds the budget, OpenCode summarizes it rather than retaining it as a tail.
 
 ```jsonc
 "compaction": { "keep": { "tokens": 15000 } }
 ```
 
-Per-project thresholds: put the same plugin snippet in that project's `.opencode/opencode.jsonc` — plugin arrays merge from global (lowest) to `.opencode` (highest) precedence, so projects can pick their own `soft` without touching the global default. No extra config file.
+For project-local configuration, put the plugin snippet in that project's `.opencode/opencode.jsonc`. Plugin arrays from applicable config files are applied from lowest to highest precedence instead of replacing one another.
 
 Temporarily disable (plugin id is `static-compaction`):
 
@@ -77,7 +79,7 @@ Temporarily disable (plugin id is `static-compaction`):
 
 ## Use
 
-Nothing to learn. Work normally; when the context reaches `soft`, the plugin asks OpenCode to compact and the session continues with `[summary + recent ~keep.tokens tail]` (default keep: ~15k tokens). Manual compaction is still `<leader>c` (`session.compact`).
+Work normally. Before agent-loop model dispatches, the plugin reads the session transcript and requests compaction when the recorded value reaches `soft`. OpenCode then applies its configured summary/native compaction and retained-tail behavior. Manual compaction remains available through `session.compact`.
 
 Verify the plugin is loaded:
 
@@ -87,11 +89,13 @@ opencode plugin list
 
 ## Interplay with OpenCode's native compaction
 
-- Leave `compaction.auto` on (the default): it stays a free per-model backstop. On models whose `limit − compaction.buffer` is **at or below** `soft`, native auto-compaction fires earlier than `soft` — the safe direction.
-- One step of overshoot past `soft` is possible: the plugin measures before each model dispatch, and compaction runs at the next step boundary. Usage also reads 0 before the first response and right after a completed compaction (by design — usage records before a compaction are stale).
-- The summary is written by the session's model (native compaction has no separate summarizer model).
-- If fixed overhead (system prompt + tools) + `compaction.keep.tokens` + the summary exceeds `soft`, every dispatch would re-request compaction. Choose `soft` with headroom.
+- Leave `compaction.auto` on (default) as a backstop, not a guaranteed earlier trigger. OpenCode uses its own prompt estimate and model-specific ceiling; this plugin uses the latest recorded assistant usage sum. Background compaction is on by default, and summary requests—including unused summaries—cost tokens.
+- The effective automatic-compaction window is `min(limit.input, limit.context)` when both exist (or the one available). The default reserve is 15%, with a 16k minimum for windows of at least 32k; `compaction.buffer` accepts a percentage or token count and overrides that reserve. Provider-specific caps can further reduce the window, and no usable window means no automatic trigger.
+- The plugin sums `input + output + reasoning + cache.read + cache.write` from the latest assistant record with `output > 0`. These are OpenCode context-sized usage fields, with billing calculated separately; native auto-compaction also estimates unmeasured messages. The plugin's value is therefore neither a session-wide billed total nor a full next-request estimate.
+- The plugin can overshoot `soft` between checks. Its counter reads `0` before the first response, while a compaction is running, and immediately after one completes, but not after a failed compaction; these values do not guarantee that the next request fits.
+- Summary compaction uses `agents.compaction.model` when configured, otherwise the session model. Provider-native compaction uses the session model.
+- Fixed instructions, tools, the summary, and the retained tail still consume context, so choose `soft` with headroom.
 
 ## Requirements
 
-OpenCode v2 (uses the V2 plugin API: `ctx.session.hook("context")` + `ctx.session.compact`).
+OpenCode V2 with the V2 plugin API (`ctx.options`, `ctx.session.hook("context")`, `ctx.session.context`, and `ctx.session.compact`). The used APIs are present in 2.0.24 and 2.6.7; `@opencode/plugin` is pinned to exactly `2.6.7` for development/type checking, not as a newly established minimum runtime.

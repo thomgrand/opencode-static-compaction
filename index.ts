@@ -10,7 +10,7 @@
 // A trigger failure must never block a prompt: the hook body runs inside a
 // catch-all that logs and continues the turn without compacting. Native
 // auto-compaction (`compaction.auto`) stays on as the backstop.
-import type { Plugin } from "@opencode/plugin" // type-only: define() is identity in @opencode/plugin@2.0.24 — no runtime import, no node_modules needed
+import type { Plugin } from "@opencode/plugin" // type-only: the plain object export needs no runtime package import
 import { currentTokens } from "./tokens.js"
 
 const DEFAULT_SOFT = 128_000 // used when no options.soft is configured
@@ -31,4 +31,4 @@ export default {
       }
     })
   },
-} satisfies Plugin
+} satisfies Plugin.Plugin
