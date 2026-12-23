@@ -42,7 +42,7 @@ Alternatively, drop a copy of the repo into a plugins auto-discovery directory:
 .opencode/plugins/static-compaction/            # per-project
 ```
 
-Updates: `git pull` in the clone or `opencode plugin update` for Option A. Changes under watched config directories reload automatically. Unwatched local dependencies may require `opencode service restart`.
+Updates: `git pull` in the clone or `opencode plugin update` for Option A. Changes under watched config directories reload automatically, unwatched local dependencies may require `opencode service restart`.
 
 ## Configure the threshold
 
@@ -61,7 +61,7 @@ The threshold is a plugin option in `opencode.jsonc` (the object form of a `plug
 | --- | --- | --- | --- |
 | `soft` | number (tokens) | `128000` | Ask OpenCode to compact when the session reaches this many tokens. Same value applies to every model. |
 
-`compaction.keep.tokens` (default `15000`) bounds the retained tail rather than guaranteeing an exact token count. Set it to `0` for no tail. An oversized newest message may be summarized:
+`compaction.keep.tokens` (default `15000`) bounds the retained tail rather than guaranteeing an exact token count. Set it to `0` for no tail,oversized newest message may be summarized:
 
 ```jsonc
 "compaction": { "keep": { "tokens": 15000 } }
@@ -77,7 +77,7 @@ Temporarily disable (plugin id is `static-compaction`):
 
 ## Use
 
-Nothing to learn. Work normally. When the context reaches `soft`, the plugin asks OpenCode to compact. OpenCode applies its summary/native compaction and retained-tail behavior. Manual compaction is still `<leader>c` (`session.compact`).
+The plugin should automatiaclly kick-in while you work normally. When the context reaches `soft`, the plugin asks OpenCode to compact, OpenCode applies its summary/native compaction and retained-tail behavior. Manual compaction is still `/compact` (`session.compact`).
 
 Verify the plugin is loaded:
 
